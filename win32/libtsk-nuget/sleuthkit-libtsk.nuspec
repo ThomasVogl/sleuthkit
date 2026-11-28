@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2011/08/nuspec.xsd">
+  <metadata>
+    <id>sleuthkit-libtsk</id>
+    <version>$version$</version>
+    <title>The Sleuth Kit (libtsk)</title>
+    <authors>Brian Carrier and others</authors>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <license type="expression">IPL-1.0 AND CPL-1.0</license>
+    <projectUrl>https://github.com/ThomasVogl/sleuthkit</projectUrl>
+    <description>Static libtsk.lib (x64, /MD, without /GL) built with Visual Studio 2026 (v145) from the ThomasVogl/sleuthkit fork, with headers. Self-contained: also contains the import libraries and DLLs of libewf, zlib, bzip2, libvhdi, libvmdk and OpenSSL libcrypto libtsk was built with. See win32/libtsk-nuget/build-libtsk-nuget.ps1.</description>
+    <copyright>Copyright (c) Brian Carrier and The Sleuth Kit contributors</copyright>
+    <tags>Native, native, forensics, sleuthkit</tags>
+  </metadata>
+</package>

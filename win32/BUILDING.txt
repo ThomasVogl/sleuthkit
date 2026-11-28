@@ -49,6 +49,8 @@ Release targets.
 
 The sleuthkit-libewf NuGet package is not taken from nuget.org but from the local package source win32/nuget-local (configured in win32/nuget.config). It also provides zlib (headers, import library and zlib.dll), which TSK, libewf and libvmdk share. To rebuild it, e.g. for a newer libewf release, run win32/libewf-nuget/build-libewf-nuget.ps1 (requires git, Python 3 and Visual Studio 2026 with the v145 toolset).
 
+The libtsk library itself can be packaged as the sleuthkit-libtsk NuGet package (static libtsk.lib for x64 Release, /MD, without /GL, plus headers and the import libraries and DLLs of libewf, zlib, bzip2, libvhdi, libvmdk and OpenSSL libcrypto). Run win32/libtsk-nuget/build-libtsk-nuget.ps1, which builds libtsk and writes win32/nuget-local/sleuthkit-libtsk.<TSK version>.<revision>.nupkg. The Rust bindings (sleuthkit-rs, crate tsk-sys) link against this package.
+
 
 -------------------------------------------------------------------
 Environment Variables
