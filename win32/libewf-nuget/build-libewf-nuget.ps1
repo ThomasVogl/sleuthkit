@@ -18,8 +18,8 @@
 param(
     [string]$LibewfVersion = "20260924",
     # Increase when repackaging the same libewf version (e.g. new toolset)
-    [int]$PackageRevision = 1,
-    [string]$ZlibTag = "v1.3.1",
+    [int]$PackageRevision = 2,
+    [string]$ZlibTag = "v1.4",
     [string]$Bzip2Tag = "bzip2-1.0.8",
     [Parameter(Mandatory = $true)][string]$WorkDir,
     [string]$OutputDir = (Join-Path $PSScriptRoot "..\nuget-local")
@@ -102,6 +102,8 @@ $NativeDir = Join-Path $StageDir "build\native"
 New-Item -ItemType Directory -Force (Join-Path $NativeDir "include\libewf") | Out-Null
 Copy-Item (Join-Path $SourceDir "include\libewf.h") (Join-Path $NativeDir "include")
 Copy-Item (Join-Path $SourceDir "include\libewf\*.h") (Join-Path $NativeDir "include\libewf")
+# TSK uses the zlib.dll built here as well, so ship the matching headers
+Copy-Item (Join-Path $WorkDir "zlib\zlib.h"), (Join-Path $WorkDir "zlib\zconf.h") (Join-Path $NativeDir "include")
 Copy-Item (Join-Path $PSScriptRoot "sleuthkit-libewf.targets") $NativeDir
 
 $platformDirs = @{ "Win32" = "msvscpp\Release"; "x64" = "msvscpp\x64\Release" }
