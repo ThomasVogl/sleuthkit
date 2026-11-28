@@ -8,7 +8,7 @@
     <requireLicenseAcceptance>false</requireLicenseAcceptance>
     <license type="expression">LGPL-3.0-or-later</license>
     <projectUrl>https://github.com/libyal/libewf</projectUrl>
-    <description>libewf is a library to access the Expert Witness Compression Format (EWF). Built from libyal/libewf (experimental) with Visual Studio 2022 (v143) to go with sleuthkit. See win32/libewf-nuget/build-libewf-nuget.ps1.</description>
+    <description>libewf is a library to access the Expert Witness Compression Format (EWF). Built from libyal/libewf (experimental) with Visual Studio 2026 (v145) to go with sleuthkit. See win32/libewf-nuget/build-libewf-nuget.ps1.</description>
     <copyright>Copyright (c) 2006-2026, Joachim Metz, joachim.metz@gmail.com</copyright>
     <tags>Native, native</tags>
   </metadata>

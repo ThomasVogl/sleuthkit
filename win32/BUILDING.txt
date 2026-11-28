@@ -47,7 +47,7 @@ Release targets.
 
 4) Note that the libraries and executables will depend on the libewf (plus bzip2), libvmdk, libvhdi, and zlib DLL files (which are copied to the TSK build directories).
 
-The sleuthkit-libewf NuGet package is not taken from nuget.org but from the local package source win32/nuget-local (configured in win32/nuget.config). To rebuild it, e.g. for a newer libewf release, run win32/libewf-nuget/build-libewf-nuget.ps1 (requires git, Python 3 and Visual Studio 2022 with the v143 toolset).
+The sleuthkit-libewf NuGet package is not taken from nuget.org but from the local package source win32/nuget-local (configured in win32/nuget.config). To rebuild it, e.g. for a newer libewf release, run win32/libewf-nuget/build-libewf-nuget.ps1 (requires git, Python 3 and Visual Studio 2026 with the v145 toolset).
 
 
 -------------------------------------------------------------------

@@ -4,20 +4,21 @@
 
 .DESCRIPTION
     Downloads the libewf release tarball plus zlib and bzip2 sources, converts
-    the Visual Studio 2008 solution shipped with libewf to VS 2022 using
+    the Visual Studio 2008 solution shipped with libewf to VS 2026 using
     libyal/vstools, builds libewf.dll for Win32 and x64 and packs the result
-    into win32/nuget-local/sleuthkit-libewf.<version>.0.0.nupkg, using the same
+    into win32/nuget-local/sleuthkit-libewf.<version>.<revision>.0.nupkg, using the same
     layout as the original sleuthkit-libewf package so that
     sleuthkit-libewf.targets keeps working.
 
-    Requirements: git, Python 3, Visual Studio 2022 (or Build Tools) with the
-    v143 C++ toolset.
+    Requirements: git, Python 3, Visual Studio 2026 with the v145 C++ toolset.
 
 .EXAMPLE
     .\build-libewf-nuget.ps1 -WorkDir C:\temp\libewf-build
 #>
 param(
     [string]$LibewfVersion = "20260924",
+    # Increase when repackaging the same libewf version (e.g. new toolset)
+    [int]$PackageRevision = 1,
     [string]$ZlibTag = "v1.3.1",
     [string]$Bzip2Tag = "bzip2-1.0.8",
     [Parameter(Mandatory = $true)][string]$WorkDir,
@@ -56,12 +57,12 @@ if (-not (Test-Path $VstoolsDir)) {
     Invoke-Native git @("clone", "-q", "--depth", "1", "https://github.com/libyal/vstools.git", $VstoolsDir)
 }
 
-# Convert the VS 2008 solution to VS 2022 (v143) including x64 configurations.
+# Convert the VS 2008 solution to VS 2026 (v145) including x64 configurations.
 Push-Location $SourceDir
 try {
-    if (-not (Test-Path "vs2022\libewf.sln")) {
+    if (-not (Test-Path "vs2026\libewf.slnx")) {
         $convert = "import sys; sys.path.insert(0, sys.argv[1]); " +
-            "sys.argv = ['msvscpp_convert', '--extend-with-x64', '--no-python-dll', '--output-format', '2022', 'msvscpp\\libewf.sln']; " +
+            "sys.argv = ['msvscpp_convert', '--extend-with-x64', '--no-python-dll', '--output-format', '2026', 'msvscpp\\libewf.sln']; " +
             "from vstools.scripts import msvscpp_convert; sys.exit(msvscpp_convert.Main())"
         Invoke-Native python @("-I", "-c", $convert, $VstoolsDir)
     }
@@ -71,7 +72,7 @@ try {
     $bzip2Def = Join-Path $WorkDir "bzip2\bzip2.def"
     (Get-Content (Join-Path $WorkDir "bzip2\libbz2.def")) -replace '^LIBRARY.*', "LIBRARY`tbzip2" |
         Set-Content -Encoding ascii -LiteralPath $bzip2Def
-    $bzip2Project = "vs2022\bzip2\bzip2.vcxproj"
+    $bzip2Project = "vs2026\bzip2\bzip2.vcxproj"
     $project = Get-Content -Raw $bzip2Project
     if ($project -notmatch "ModuleDefinitionFile") {
         $project = $project -replace '(\s*)(<ImportLibrary>\$\(OutDir\)\$\(ProjectName\)\.lib</ImportLibrary>)',
@@ -80,12 +81,12 @@ try {
     }
 
     $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-    $msbuild = & $vswhere -products * -version "[17.0,18.0)" -requires Microsoft.Component.MSBuild `
+    $msbuild = & $vswhere -products * -version "[18.0,19.0)" -requires Microsoft.Component.MSBuild `
         -find "MSBuild\**\Bin\MSBuild.exe" | Select-Object -First 1
-    if (-not $msbuild) { throw "Visual Studio 2022 MSBuild not found" }
+    if (-not $msbuild) { throw "Visual Studio 2026 MSBuild not found" }
 
     foreach ($platform in "Win32", "x64") {
-        Invoke-Native $msbuild @("vs2022\libewf.sln", "/t:libewf", "/p:Configuration=Release",
+        Invoke-Native $msbuild @("vs2026\libewf.slnx", "/t:libewf", "/p:Configuration=Release",
             "/p:Platform=$platform", "/m", "/nologo", "/v:m")
     }
 }
@@ -94,7 +95,7 @@ finally {
 }
 
 # Assemble the package in the layout of the original sleuthkit-libewf package.
-$PackageVersion = "$LibewfVersion.0.0"
+$PackageVersion = "$LibewfVersion.$PackageRevision.0"
 $StageDir = Join-Path $WorkDir "package"
 if (Test-Path $StageDir) { Remove-Item -Recurse -Force $StageDir }
 $NativeDir = Join-Path $StageDir "build\native"
@@ -108,7 +109,7 @@ foreach ($platform in $platformDirs.Keys) {
     $target = Join-Path $NativeDir $platformDirs[$platform]
     New-Item -ItemType Directory -Force $target | Out-Null
     foreach ($file in "libewf.dll", "libewf.lib", "zlib.dll", "zlib.lib", "bzip2.dll") {
-        Copy-Item (Join-Path $SourceDir "vs2022\Release\$platform\$file") $target
+        Copy-Item (Join-Path $SourceDir "vs2026\Release\$platform\$file") $target
     }
 }
 
