@@ -45,7 +45,9 @@ Release targets.
 
 3) Compile a Debug, Debug_NoLibs, or Release version of the libraries and executables. The resulting libraries and executables on a 32-bit build will be put in win32/Debug, win32/Debug_NoLibs, or win32/Release as appropriate. A 64-bit build will put them into the win32/x64 folders. You can change the type of build using the pulldown in Visual Studio and switching between Win32 and x64.
 
-4) Note that the libraries and executables will depend on the libewf, libvmdk, libvhdi, and zlib DLL files (which are copied to the TSK build directories).
+4) Note that the libraries and executables will depend on the libewf (plus bzip2), libvmdk, libvhdi, and zlib DLL files (which are copied to the TSK build directories).
+
+The sleuthkit-libewf NuGet package is not taken from nuget.org but from the local package source win32/nuget-local (configured in win32/nuget.config). To rebuild it, e.g. for a newer libewf release, run win32/libewf-nuget/build-libewf-nuget.ps1 (requires git, Python 3 and Visual Studio 2022 with the v143 toolset).
 
 
 -------------------------------------------------------------------
