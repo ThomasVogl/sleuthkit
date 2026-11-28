@@ -170,6 +170,9 @@ dnl Check if we should link with libbfio
 TSK_OPT_DEP_CHECK([libbfio], [], [libbfio], [libbfio.h], [bfio], [libbfio_get_version])
 dnl Check if we should link with libewf
 TSK_OPT_DEP_CHECK([libewf], [EWF], [libewf], [libewf.h], [ewf], [libewf_get_version])
+dnl Current libewf replaced libewf_handle_read_random with libewf_handle_read_buffer_at_offset
+AS_IF([test "x$ax_libewf" = "xyes"],
+      [AC_CHECK_FUNCS([libewf_handle_read_buffer_at_offset])])
 dnl Check if we should link with libvhdi
 TSK_OPT_DEP_CHECK([libvhdi], [VHDI], [libvhdi], [libvhdi.h], [vhdi], [libvhdi_get_version])
 dnl Check if we should link with libvmdk
