@@ -125,8 +125,11 @@ fatfs_inum_arg_is_in_range(FATFS_INFO *a_fatfs, TSK_INUM_T a_inum, const char *a
 /**
  * \internal
  * Convert a DOS time stamp into a UNIX time stamp. A DOS time stamp consists
- * of a date with the year specified as an offset from 1980. A UNIX time stamp
- * is seconds since January 1, 1970 in UTC.
+ * of a date with the year specified as an offset from 1980. It is a local
+ * wall-clock time of unknown time zone; the result counts it as if it were
+ * UTC, so that it does not depend on the time zone of the computer running
+ * the analysis (mktime() did that, and shifted every FAT time by the
+ * examiner's offset).
  *
  * @param date Date part of a DOS time stamp.
  * @param time Time part of a DOS time stamp. 
@@ -168,18 +171,16 @@ fatfs_dos_2_unix_time(uint16_t date, uint16_t time, uint8_t timetens)
     if ((tm1.tm_mon < 0) || (tm1.tm_mon > 11))
         tm1.tm_mon = 0;
 
-    /* There is a limit to the year because the UNIX time value is
-     * a 32-bit value
-     * the maximum UNIX time is Tue Jan 19 03:14:07 2038 */
+    /* DOS years run from 1980 to 2107; time_t is 64 bits wide */
     tm1.tm_year = ((date & FATFS_YEAR_MASK) >> FATFS_YEAR_SHIFT) + 80;
-    if ((tm1.tm_year < 0) || (tm1.tm_year > 137))
+    if ((tm1.tm_year < 0) || (tm1.tm_year > 207))
         tm1.tm_year = 0;
 
-    /* set the daylight savings variable to -1 so that mktime() figures
-     * it out */
-    tm1.tm_isdst = -1;
-
-    ret = mktime(&tm1);
+#ifdef TSK_WIN32
+    ret = _mkgmtime(&tm1);
+#else
+    ret = timegm(&tm1);
+#endif
 
     if (ret < 0) {
         if (tsk_verbose)

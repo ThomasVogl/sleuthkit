@@ -1142,9 +1142,17 @@ iso9660_dinode_copy(ISO_INFO * iso, TSK_FS_META * fs_meta, TSK_INUM_T inum,
     t.tm_mday = dinode->dr.rec_time.day;
     t.tm_mon = dinode->dr.rec_time.month - 1;
     t.tm_year = dinode->dr.rec_time.year;
-    //gmt_hrdiff = iso->dinode->dr.rec_time.gmt_off * 15 / 60;
 
-    fs_meta->crtime = mktime(&t);
+    /* The recording time is local time with its offset to GMT in 15-minute
+     * steps; mktime() would read it in the time zone of the computer
+     * running the analysis */
+#ifdef TSK_WIN32
+    fs_meta->crtime = _mkgmtime(&t);
+#else
+    fs_meta->crtime = timegm(&t);
+#endif
+    if (fs_meta->crtime != -1)
+        fs_meta->crtime -= (time_t) dinode->dr.rec_time.gmt_off * 15 * 60;
     fs_meta->mtime = fs_meta->atime = fs_meta->ctime = 0;
     fs_meta->crtime_nano = fs_meta->mtime_nano = fs_meta->atime_nano =
         fs_meta->ctime_nano = 0;
