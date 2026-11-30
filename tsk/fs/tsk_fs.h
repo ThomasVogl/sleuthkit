@@ -647,6 +647,8 @@ extern "C" {
         uint32_t seq;           ///< Metadata address sequence (NTFS Only)
 
         TSK_FS_INFO *fs_info;   ///< Pointer to file system the directory is located in
+
+        void *name_index;       ///< \internal Names by metadata address, for large directories (NULL if not built)
     } TSK_FS_DIR;
 
     /**
@@ -673,6 +675,8 @@ extern "C" {
     extern TSK_FS_FILE *tsk_fs_dir_get(const TSK_FS_DIR *, size_t);
     extern const TSK_FS_NAME *tsk_fs_dir_get_name(const TSK_FS_DIR * a_fs_dir, size_t a_idx);
     extern void tsk_fs_dir_close(TSK_FS_DIR *);
+    extern uint8_t tsk_fs_dir_set_inum_named(TSK_FS_INFO * a_fs,
+        const TSK_INUM_T * a_addrs, size_t a_count);
 
     extern int8_t tsk_fs_path2inum(TSK_FS_INFO * a_fs, const char *a_path,
         TSK_INUM_T * a_result, TSK_FS_NAME * a_fs_name);

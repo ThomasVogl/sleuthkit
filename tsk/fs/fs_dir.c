@@ -17,6 +17,97 @@
 #include "tsk_fs_i.h"
 #include "tsk_fatfs.h"
 
+/* Index of the names of a directory by metadata address.
+ *
+ * tsk_fs_dir_add and tsk_fs_dir_contains look for names with a given
+ * metadata address.  Scanning all names each time makes loading a directory
+ * quadratic in its size, which costs seconds for directories with tens of
+ * thousands of entries (e.g. WinSxS).  Directories with at least
+ * NAME_INDEX_MIN names get a hash index instead: per bucket a chain of name
+ * positions.  The index is built when first needed and follows names that
+ * are appended; code that removes or moves names drops it
+ * (name_index_free). */
+#define NAME_INDEX_MIN 256
+
+typedef struct {
+    size_t *heads;      // per bucket: position + 1 of the first name, 0 if none
+    size_t *next;       // per name: position + 1 of the next name in the bucket
+    size_t next_alloc;  // entries in next
+    unsigned bits;      // number of buckets is 1 << bits
+    size_t indexed;     // names[0 .. indexed) are in the index
+} NAME_INDEX;
+
+static void
+name_index_free(TSK_FS_DIR * a_fs_dir)
+{
+    NAME_INDEX *index = (NAME_INDEX *) a_fs_dir->name_index;
+    if (index == NULL)
+        return;
+    free(index->heads);
+    free(index->next);
+    free(index);
+    a_fs_dir->name_index = NULL;
+}
+
+static size_t
+name_index_bucket(const NAME_INDEX * a_index, TSK_INUM_T a_addr)
+{
+    return (size_t) (((uint64_t) a_addr * 0x9E3779B97F4A7C15ULL) >> (64 - a_index->bits));
+}
+
+/* Returns the index covering all names of the directory, building or
+ * extending it as needed, or NULL if the directory is small or memory is
+ * short (callers then scan the names). */
+static NAME_INDEX *
+name_index_get(TSK_FS_DIR * a_fs_dir)
+{
+    NAME_INDEX *index = (NAME_INDEX *) a_fs_dir->name_index;
+    size_t i;
+
+    if (a_fs_dir->names_used < NAME_INDEX_MIN) {
+        name_index_free(a_fs_dir);
+        return NULL;
+    }
+    // names were removed behind the index's back, or the table is too full
+    if (index && ((index->indexed > a_fs_dir->names_used)
+            || (((size_t) 1 << index->bits) < 2 * a_fs_dir->names_used))) {
+        name_index_free(a_fs_dir);
+        index = NULL;
+    }
+    if (index == NULL) {
+        unsigned bits = 1;
+        while (((size_t) 1 << bits) < 4 * a_fs_dir->names_used)
+            bits++;
+        if ((index = (NAME_INDEX *) tsk_malloc(sizeof(NAME_INDEX))) == NULL)
+            return NULL;
+        index->bits = bits;
+        index->heads = (size_t *) tsk_malloc(((size_t) 1 << bits) * sizeof(size_t));
+        if (index->heads == NULL) {
+            free(index);
+            return NULL;
+        }
+        a_fs_dir->name_index = index;
+    }
+    if (index->next_alloc < a_fs_dir->names_used) {
+        size_t cnt = a_fs_dir->names_alloc > a_fs_dir->names_used ?
+            a_fs_dir->names_alloc : a_fs_dir->names_used;
+        size_t *tmp = (size_t *) realloc(index->next, cnt * sizeof(size_t));
+        if (tmp == NULL) {
+            name_index_free(a_fs_dir);
+            return NULL;
+        }
+        index->next = tmp;
+        index->next_alloc = cnt;
+    }
+    for (i = index->indexed; i < a_fs_dir->names_used; i++) {
+        size_t b = name_index_bucket(index, a_fs_dir->names[i].meta_addr);
+        index->next[i] = index->heads[b];
+        index->heads[b] = i + 1;
+    }
+    index->indexed = a_fs_dir->names_used;
+    return index;
+}
+
 /** \internal
 * Allocate a FS_DIR structure to load names into.
 *
@@ -78,6 +169,7 @@ tsk_fs_dir_realloc(TSK_FS_DIR * a_fs_dir, size_t a_cnt)
     if (tmp == NULL) {
         a_fs_dir->names_alloc = 0;
         a_fs_dir->names_used = 0;
+        name_index_free(a_fs_dir);
         return 1;
     }
     a_fs_dir->names = tmp;
@@ -105,6 +197,7 @@ tsk_fs_dir_reset(TSK_FS_DIR * a_fs_dir)
         a_fs_dir->fs_file = NULL;
     }
     a_fs_dir->names_used = 0;
+    name_index_free(a_fs_dir);
     a_fs_dir->addr = 0;
     a_fs_dir->seq = 0;
 }
@@ -124,6 +217,7 @@ tsk_fs_dir_copy(const TSK_FS_DIR * a_src_dir, TSK_FS_DIR * a_dst_dir)
     size_t i;
 
     a_dst_dir->names_used = 0;
+    name_index_free(a_dst_dir);
 
     // make sure we got the room
     if (a_src_dir->names_used > a_dst_dir->names_alloc) {
@@ -156,6 +250,22 @@ tsk_fs_dir_contains(TSK_FS_DIR * a_fs_dir, TSK_INUM_T meta_addr, uint32_t hash)
 {
     size_t i;
     uint8_t bestFound = 0;
+    NAME_INDEX *index = name_index_get(a_fs_dir);
+
+    if (index) {
+        size_t pos;
+        for (pos = index->heads[name_index_bucket(index, meta_addr)]; pos;
+            pos = index->next[pos - 1]) {
+            i = pos - 1;
+            if ((meta_addr == a_fs_dir->names[i].meta_addr)
+                && (hash == tsk_fs_dir_hash(a_fs_dir->names[i].name))) {
+                bestFound = a_fs_dir->names[i].flags;
+                if (bestFound == TSK_FS_NAME_FLAG_ALLOC)
+                    break;
+            }
+        }
+        return bestFound;
+    }
 
     for (i = 0; i < a_fs_dir->names_used; i++) {
         if (meta_addr == a_fs_dir->names[i].meta_addr) {
@@ -218,7 +328,14 @@ tsk_fs_dir_add(TSK_FS_DIR * a_fs_dir, const TSK_FS_NAME * a_fs_name)
     // need to check the contents of that directory either and this takes a lot of time on those
     // large images.
     if (TSK_FS_TYPE_ISFAT(a_fs_dir->fs_info->ftype) == 0) {
-        for (i = 0; i < a_fs_dir->names_used; i++) {
+        NAME_INDEX *index = name_index_get(a_fs_dir);
+        size_t pos = index ?
+            index->heads[name_index_bucket(index, a_fs_name->meta_addr)] : 0;
+
+        for (i = 0; index ? (pos != 0) : (i < a_fs_dir->names_used);
+            index ? (void) (pos = index->next[pos - 1]) : (void) i++) {
+            if (index)
+                i = pos - 1;
             if ((a_fs_name->meta_addr == a_fs_dir->names[i].meta_addr) &&
                 (strcmp(a_fs_name->name, a_fs_dir->names[i].name) == 0)) {
 
@@ -261,7 +378,11 @@ tsk_fs_dir_add(TSK_FS_DIR * a_fs_dir, const TSK_FS_NAME * a_fs_name)
 				return 1;
 			}
 
-            if (tsk_fs_dir_realloc(a_fs_dir, a_fs_dir->names_used + 512))
+            // grow geometrically: growing by a constant makes adding
+            // names quadratic in the directory size
+            size_t grow = a_fs_dir->names_used / 2 > 512 ?
+                a_fs_dir->names_used / 2 : 512;
+            if (tsk_fs_dir_realloc(a_fs_dir, a_fs_dir->names_used + grow))
                 return 1;
         }
 
@@ -396,6 +517,7 @@ tsk_fs_dir_close(TSK_FS_DIR * a_fs_dir)
         }
         free(a_fs_dir->names);
     }
+    name_index_free(a_fs_dir);
 
     if (a_fs_dir->fs_file) {
         tsk_fs_file_close(a_fs_dir->fs_file);
@@ -479,8 +601,13 @@ tsk_fs_dir_get(const TSK_FS_DIR * a_fs_dir, size_t a_idx)
 
         // if the sequence numbers don't match, then don't load the meta
         // should ideally have sequence in previous lookup, but it isn't 
-        // in all APIs yet
-        if ((fs_file->meta) && (fs_file->meta->seq != fs_name->meta_seq)) {
+        // in all APIs yet.  NTFS compares them itself when loading
+        // (ntfs_inode_lookup), allowing for a deleted MFT entry's sequence
+        // being one higher than its name's, as tsk_fs_dir_walk does; this
+        // check would drop the metadata of every deleted file.
+        if ((fs_file->meta)
+            && (TSK_FS_TYPE_ISNTFS(a_fs_dir->fs_info->ftype) == 0)
+            && (fs_file->meta->seq != fs_name->meta_seq)) {
             tsk_fs_meta_close(fs_file->meta);
             fs_file->meta = NULL;
         }
@@ -1177,6 +1304,83 @@ tsk_fs_dir_load_inum_named(TSK_FS_INFO * a_fs)
 }
 
 
+static int
+compare_inum(const void *a, const void *b)
+{
+    TSK_INUM_T x = *(const TSK_INUM_T *) a;
+    TSK_INUM_T y = *(const TSK_INUM_T *) b;
+    return (x > y) - (x < y);
+}
+
+/** \ingroup fslib
+ * Sets the list of unallocated metadata structures that are reachable by a
+ * file name, for callers that walk all directories themselves.  The search
+ * for orphan files (when the orphan directory is opened) needs this list and
+ * otherwise walks all directories again to build it.
+ *
+ * Pass the metadata address of every name whose metadata structure is
+ * unallocated, found by walking from the root directory with the rules of
+ * tsk_fs_dir_walk() with TSK_FS_DIR_WALK_FLAG_RECURSE and
+ * TSK_FS_DIR_WALK_FLAG_NOORPHAN: a directory is entered if its name and its
+ * metadata both are directories (or the name type is undefined), the name is
+ * allocated or both name and metadata are unallocated, and the directory is
+ * not on the current path.  Call it before the orphan directory is opened;
+ * it has no effect if the list is already loaded.
+ *
+ * @param a_fs File system
+ * @param a_addrs Metadata addresses, in any order, duplicates allowed
+ * @param a_count Number of addresses
+ * @returns 1 on error
+ */
+uint8_t
+tsk_fs_dir_set_inum_named(TSK_FS_INFO * a_fs, const TSK_INUM_T * a_addrs,
+    size_t a_count)
+{
+    TSK_INUM_T *sorted = NULL;
+    TSK_LIST *list = NULL;
+    size_t i;
+
+    if ((a_fs == NULL) || (a_fs->tag != TSK_FS_INFO_TAG)
+        || ((a_addrs == NULL) && (a_count > 0))) {
+        tsk_error_reset();
+        tsk_error_set_errno(TSK_ERR_FS_ARG);
+        tsk_error_set_errstr("tsk_fs_dir_set_inum_named: invalid arguments");
+        return 1;
+    }
+
+    // TSK_LIST keeps ranges in descending order: adding in ascending order
+    // takes constant time per address
+    if (a_count > 0) {
+        if ((sorted = (TSK_INUM_T *) tsk_malloc(a_count * sizeof(TSK_INUM_T))) == NULL)
+            return 1;
+        memcpy(sorted, a_addrs, a_count * sizeof(TSK_INUM_T));
+        qsort(sorted, a_count, sizeof(TSK_INUM_T), compare_inum);
+    }
+    for (i = 0; i < a_count; i++) {
+        if (tsk_list_add(&list, sorted[i])) {
+            free(sorted);
+            tsk_list_free(list);
+            return 1;
+        }
+    }
+    free(sorted);
+
+    // An empty list reads as "not loaded yet".  The orphan directory itself
+    // is allocated and never an orphan, so it can stand in.
+    if ((list == NULL) && tsk_list_add(&list, TSK_FS_ORPHANDIR_INUM(a_fs)))
+        return 1;
+
+    tsk_take_lock(&a_fs->list_inum_named_lock);
+    if (a_fs->list_inum_named == NULL) {
+        a_fs->list_inum_named = list;
+        list = NULL;
+    }
+    tsk_release_lock(&a_fs->list_inum_named_lock);
+    tsk_list_free(list);
+    return 0;
+}
+
+
 /* Used to keep state while populating the orphan directory */
 typedef struct {
     TSK_FS_NAME *fs_name;       // temp name structure used when adding entries to fs_dir
@@ -1428,6 +1632,7 @@ tsk_fs_dir_find_orphans(TSK_FS_INFO * a_fs, TSK_FS_DIR * a_fs_dir)
      * entries in the root orphan directory with files that can be accessed
      * from subdirectories of the orphan directory.  These entries will exist if
      * they were added before their parent directory was added to the orphan directory. */
+    name_index_free(a_fs_dir);
     for (i = 0; i < a_fs_dir->names_used; i++) {
         if (tsk_list_find(data.orphan_subdir_list,
                 a_fs_dir->names[i].meta_addr)) {

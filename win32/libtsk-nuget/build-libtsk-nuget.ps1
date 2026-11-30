@@ -27,7 +27,7 @@
 #>
 param(
     # Increase when repackaging the same TSK version
-    [int]$PackageRevision = 1,
+    [int]$PackageRevision = 2,
     [string]$OutputDir = (Join-Path $PSScriptRoot "..\nuget-local"),
     [switch]$SkipBuild
 )
